@@ -45,7 +45,7 @@ ${TEL}              ^\\d+,
 
 
 *** Test Cases ***
-Boots And Configures The Peripherals
+PIL-01 Boots And Configures The Peripherals
     # HSI 16 MHz / M 16 * N 336 / P 4 = 84 MHz, Q 7, R 2
     Register Should Be    ${RCC_PLLCFGR}    0xFFFFFFFF    0x27015410
 
@@ -88,7 +88,7 @@ Boots And Configures The Peripherals
     # TIM1_UP (IRQ 25) and ADC (IRQ 18) enabled
     Register Should Be    ${NVIC_ISER0}    0x2040000      0x2040000
 
-Holds Speed Forward And Reverse
+PIL-02 Holds Speed Forward And Reverse
     Send Command    r    \# state=1 faults=0x0
     Send Command    s 200    \# state=1 faults=0x0 target=200
     Wait For Line On Uart    ${TEL}200,(19[6-9]|20[0-4]),-?\\d+,-?\\d+,-?\\d+,1,0$    treatAsRegex=true
@@ -103,7 +103,7 @@ Holds Speed Forward And Reverse
 
     Send Command    x    \# state=0 faults=0x0
 
-Locked Rotor Trips The Stall Protection
+PIL-03 Locked Rotor Trips The Stall Protection
     Send Command    r    \# state=1 faults=0x0
     Send Command    s 150    \# state=1
     Wait For Line On Uart    ${TEL}150,(14[6-9]|15[0-4]),    treatAsRegex=true
@@ -117,7 +117,7 @@ Locked Rotor Trips The Stall Protection
     Send Command    u    \# state=2 faults=0x2
     Send Command    c    \# state=0 faults=0x0
 
-Low Supply Trips The Undervoltage Protection
+PIL-04 Low Supply Trips The Undervoltage Protection
     Send Command    r    \# state=1 faults=0x0
     Send Command    s 100    \# state=1
     Wait For Line On Uart    ${TEL}100,(9[6-9]|10[0-4]),    treatAsRegex=true
