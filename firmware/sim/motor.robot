@@ -167,7 +167,7 @@ Start Firmware
 
 Send Command
     [Arguments]    ${cmd}    ${reply}
-    Write Line To Uart    ${cmd}
+    Write Line To Uart    ${cmd}    waitForEcho=false
     Wait For Line On Uart    ${reply}
 
 Pin Should Be
@@ -190,4 +190,4 @@ Register Should Be
     ${value}=    Evaluate    int("""${raw}""".strip(), 16) & ${mask}
     ${want}=    Evaluate    ${expected}
     ${hex}=    Evaluate    hex(${addr})
-    Should Be Equal As Integers    ${value}    ${want}    msg=register ${hex} masked with ${mask}: got ${value}, expected ${want}
+    Run Keyword And Continue On Failure    Should Be Equal As Integers    ${value}    ${want}    msg=register ${hex} masked with ${mask}: got ${value}, expected ${want}
