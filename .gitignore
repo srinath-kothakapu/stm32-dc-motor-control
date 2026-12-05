@@ -1,0 +1,5 @@
+build/
+firmware/build/
+firmware/cmsis/
+*.csv
+__pycache__/
