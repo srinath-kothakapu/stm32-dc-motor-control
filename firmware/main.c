@@ -26,6 +26,13 @@
 #include "mc_params.h"
 #include "board.h"
 
+#ifndef PIL
+#define PIL 0
+#endif
+#if PIL
+#include "pil_model.h"
+#endif
+
 #define CPU_HZ       84000000u
 #define PWM_HZ       20000u
 #define PWM_ARR      (CPU_HZ / (2u * PWM_HZ)) /* centre-aligned counts up and down: 2100 */
@@ -101,6 +108,12 @@ static void pwm_setup(void)
 	TIM1->CR2 = 2u << TIM_CR2_MMS_Pos;       /* TRGO = update */
 	TIM1->CR1 = (1u << TIM_CR1_CMS_Pos) | TIM_CR1_ARPE;
 	TIM1->EGR = TIM_EGR_UG;
+#if PIL
+	TIM1->SR = 0;
+	TIM1->DIER = TIM_DIER_UIE;           /* PIL: run the control from the update interrupt */
+	NVIC_SetPriority(TIM1_UP_TIM10_IRQn, 0);
+	NVIC_EnableIRQ(TIM1_UP_TIM10_IRQn);
+#endif
 	TIM1->CR1 |= TIM_CR1_CEN;
 }
 
@@ -144,6 +157,16 @@ static void watchdog_setup(void)
 
 /* ------------------------------------------------------------------ bridge */
 
+/* nFAULT of the gate driver, active low. In the PIL build nothing drives the pin. */
+static bool driver_fault(void)
+{
+#if PIL
+	return false;
+#else
+	return !(GPIOB->IDR & (1u << 4));
+#endif
+}
+
 static void bridge_enable(bool on)
 {
 	GPIOB->BSRR = on ? (1u << 10) : (1u << (10 + 16));
@@ -157,38 +180,33 @@ static void bridge_output(float duty)
 	TIM1->CCR1 = (uint32_t)(d * (float)PWM_ARR); /* takes effect at the next update */
 }
 
-/* ------------------------------------------------------------------ control interrupt, 20 kHz */
+/* ------------------------------------------------------------------ control, 20 kHz */
 
-void ADC_IRQHandler(void)
+/*
+ * One control period. On the board the inputs come from the ADC and TIM3;
+ * in the processor-in-the-loop build (PIL=1) they come from pil_model.c.
+ * Everything from here on is the same code in both builds.
+ */
+static void control_step(uint16_t raw_i, uint16_t raw_v, uint16_t enc)
 {
 	static uint16_t enc_prev;
 	static uint32_t div;
 	uint32_t t0 = DWT->CYCCNT;
-	uint16_t raw_i, raw_v;
 	float duty;
 	bool drv_fault;
-
-	if (!(ADC1->SR & ADC_SR_JEOC)) {
-		return;
-	}
-	ADC1->SR = ~ADC_SR_JEOC;
-	raw_i = (uint16_t)ADC1->JDR1;
-	raw_v = (uint16_t)ADC1->JDR2;
 
 	if (cal_left) {
 		cal_sum += raw_i;
 		if (--cal_left == 0) {
 			i_zero = (float)cal_sum / CAL_SAMPLES;
-			enc_prev = (uint16_t)TIM3->CNT;
+			enc_prev = enc;
 		}
 		return;
 	}
 
-	drv_fault = !(GPIOB->IDR & (1u << 4));
+	drv_fault = driver_fault();
 	duty = mc_current_step(&m, adc_to_current(raw_i, i_zero), adc_to_vbus(raw_v), drv_fault);
 	if (++div >= SPEED_DIV) {
-		uint16_t enc = (uint16_t)TIM3->CNT;
-
 		div = 0;
 		mc_speed_step(&m, mc_encoder_delta(enc, enc_prev));
 		enc_prev = enc;
@@ -207,9 +225,40 @@ void ADC_IRQHandler(void)
 	}
 }
 
+#if PIL
+/* TIM1 update: once per PWM period, the same moment the ADC is triggered on the board */
+void TIM1_UP_TIM10_IRQHandler(void)
+{
+	uint16_t raw_i, raw_v, enc;
+
+	TIM1->SR = ~TIM_SR_UIF;
+	pil_inputs(&raw_i, &raw_v, &enc);
+	control_step(raw_i, raw_v, enc);
+	pil_apply();          /* the model reads back CCR1, PH and nSLEEP from the registers */
+}
+#else
+void ADC_IRQHandler(void)
+{
+	if (!(ADC1->SR & ADC_SR_JEOC)) {
+		return;
+	}
+	ADC1->SR = ~ADC_SR_JEOC;
+	control_step((uint16_t)ADC1->JDR1, (uint16_t)ADC1->JDR2, (uint16_t)TIM3->CNT);
+}
+#endif
+
 void SysTick_Handler(void)
 {
 	ms++;
+}
+
+static float vbus_now(void)
+{
+#if PIL
+	return pil_vbus();
+#else
+	return adc_to_vbus((uint16_t)ADC1->JDR2);
+#endif
 }
 
 /* ------------------------------------------------------------------ serial */
@@ -227,6 +276,9 @@ static void uart_puts(const char *s)
  * Commands, one per line:
  *   r        run          x        stop
  *   s <rpm>  set speed    c        clear faults
+ * PIL build only:
+ *   l        lock rotor   u        unlock rotor
+ *   v <V>    supply voltage
  */
 static void handle_command(const char *line)
 {
@@ -244,8 +296,19 @@ static void handle_command(const char *line)
 		mc_set_speed(&m, strtof(line + 1, NULL));
 		break;
 	case 'c':
-		mc_clear_faults(&m, m.i_meas, adc_to_vbus((uint16_t)ADC1->JDR2), !(GPIOB->IDR & (1u << 4)));
+		mc_clear_faults(&m, m.i_meas, vbus_now(), driver_fault());
 		break;
+#if PIL
+	case 'l':                                /* PIL: block the rotor */
+		pil_lock(true);
+		break;
+	case 'u':                                /* PIL: free the rotor */
+		pil_lock(false);
+		break;
+	case 'v':                                /* PIL: supply voltage, e.g. "v 8" */
+		pil_set_vbus(strtof(line + 1, NULL));
+		break;
+#endif
 	default:
 		break;
 	}
@@ -295,7 +358,8 @@ int main(void)
 	bridge_enable(true);
 	{
 		char msg[80];
-		snprintf(msg, sizeof(msg), "# dc motor control, current offset %d counts\r\n", (int)i_zero);
+		snprintf(msg, sizeof(msg), "# dc motor control%s, current offset %d counts\r\n",
+			 PIL ? " (processor-in-the-loop)" : "", (int)i_zero);
 		uart_puts(msg);
 	}
 

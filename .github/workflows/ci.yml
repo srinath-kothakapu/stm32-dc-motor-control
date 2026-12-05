@@ -49,3 +49,32 @@ jobs:
           path: |
             firmware/build/motor.elf
             firmware/build/motor.bin
+
+  renode-pil:
+    # the real firmware on an emulated STM32F4, closing the loop over a motor model
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: CMSIS headers (pinned versions)
+        working-directory: firmware
+        run: ./get_cmsis.sh
+      - name: Build the processor-in-the-loop firmware
+        working-directory: firmware
+        run: make CMSIS=cmsis PIL=1
+      - name: Install Renode
+        run: |
+          mkdir -p ~/renode
+          curl -sSL https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.linux-portable.tar.gz \
+            | tar xz -C ~/renode --strip-components=1
+          pip install -r ~/renode/tests/requirements.txt
+      - name: Run firmware in Renode
+        run: ~/renode/renode-test firmware/sim/motor.robot
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: renode-results
+          path: |
+            robot_output.xml
+            log.html
+            report.html
