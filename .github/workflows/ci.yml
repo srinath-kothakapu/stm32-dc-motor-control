@@ -1,0 +1,51 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  simulation-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build
+      - run: cmake --build build
+      - name: Unit and system tests against the motor model
+        run: ./build/test_motor
+      - name: Demo run and plot
+        run: |
+          ./build/demo demo.csv
+          pip install matplotlib
+          python3 tools/plot.py demo.csv demo.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simulation
+          path: |
+            demo.csv
+            demo.png
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: CMSIS headers (pinned versions)
+        working-directory: firmware
+        run: ./get_cmsis.sh
+      - name: Build for NUCLEO-F446RE
+        working-directory: firmware
+        run: |
+          make CMSIS=cmsis
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          arm-none-eabi-size build/motor.elf >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nucleo-f446re-firmware
+          path: |
+            firmware/build/motor.elf
+            firmware/build/motor.bin
