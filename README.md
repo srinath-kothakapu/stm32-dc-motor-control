@@ -15,8 +15,10 @@ test things I wouldn't want to try first on real hardware, like a short
 circuit or a blocked rotor.
 
 **Status:** the control code is tested against the motor model (results
-below), and the register-level firmware builds in CI. I have not run it on a
-real motor yet. The hardware tests I still want to do are in
+below), the register-level firmware builds in CI, and the firmware itself
+runs in the Renode emulator against the motor model (see
+[Firmware in the emulator](#firmware-in-the-emulator-renode)). I have not run
+it on a real motor yet. The hardware tests I still want to do are in
 [docs/requirements.md](docs/requirements.md).
 
 ![Simulation](docs/demo.png)
@@ -132,6 +134,45 @@ not measured: R = 2.18 Ω (5.5 A stall at 12 V), ke = 0.011 V·s/rad (about
 - **Commands** over the UART: `r` run, `x` stop, `s 150` set 150 rpm, `c`
   clear faults. Telemetry every 10 ms: `t_ms,ref,speed,i_ref_mA,i_mA,duty_permille,state,faults`.
 
+## Firmware in the emulator (Renode)
+
+Testing the control code on the PC doesn't tell me whether the firmware
+around it works: clock setup, timer and GPIO registers, interrupts, the UART
+commands. To check that without a board, the firmware runs in
+[Renode](https://renode.io), which emulates the STM32F4 at instruction level
+(Cortex-M4F, timers, GPIO, UART, watchdog).
+
+Renode has no ADC and of course no motor, so there is a second build,
+`make PIL=1` (processor-in-the-loop):
+
+- The control code is the same function `control_step()` in both builds. On
+  the board the ADC interrupt calls it; in the PIL build the TIM1 update
+  interrupt calls it, which on the board is the event that starts the ADC, so
+  the rate (20 kHz) and the code path are the same.
+- [`firmware/pil_model.c`](firmware/pil_model.c) is a small float version of
+  the motor model. Before each control step it turns the motor current and
+  supply voltage into ADC counts (same scaling as `board.h`) and gives the
+  encoder count. After the step it reads the duty from `TIM1->CCR1`, the
+  direction from the PH pin and the bridge enable from nSLEEP, so it only
+  sees what the firmware actually wrote into the registers.
+- Extra commands in this build: `l` / `u` lock and unlock the rotor,
+  `v 8` sets the supply to 8 V.
+
+[`firmware/sim/motor.robot`](firmware/sim/motor.robot) (Robot Framework,
+run by the `renode-pil` CI job) checks:
+
+| Test | What happens |
+|---|---|
+| Boot and register setup | banner over USART2 with the measured current offset (2048 counts = 1.65 V); PLL, TIM1, TIM3, ADC1, GPIO, USART2 and NVIC registers read back as intended |
+| Speed forward and reverse | `r`, `s 200` → telemetry reaches 196–204 rpm, nSLEEP high, PH high, CCR1 > 0; `s -150` → −146…−154 rpm, PH low |
+| Locked rotor | `l` at 150 rpm → stall fault, nSLEEP low, CCR1 = 0; fault stays latched after `u` until `c` |
+| Undervoltage | `v 8` while running → undervoltage fault; `c` is refused at 8 V and works at 12 V |
+
+What this does not prove: Renode's timers don't model PWM edges or the ADC
+trigger, and some register bits (TIM1 CR2/BDTR, preload and filter bits)
+always read 0 there, so those are not checked. The sampling point, the ISR
+run time and the real motor are still hardware tests (HW-01 to HW-04).
+
 ## Running it
 
 ```bash
@@ -145,10 +186,14 @@ python tools/plot.py demo.csv docs/demo.png
 
 # firmware (needs arm-none-eabi-gcc)
 cd firmware && ./get_cmsis.sh && make CMSIS=cmsis
+
+# processor-in-the-loop build and Renode test (needs Renode 1.17)
+make CMSIS=cmsis PIL=1 && renode-test sim/motor.robot
 ```
 
-GitHub Actions runs the 14 tests, the demo and the firmware build (about
-26 KB flash, 4 KB RAM) on every push, and keeps the `.bin` as an artifact.
+GitHub Actions runs the 14 tests, the demo, the firmware build (about
+26 KB flash, 4 KB RAM) and the four Renode tests on every push, and keeps
+the `.bin` as an artifact.
 
 ## Folders
 
@@ -156,7 +201,8 @@ GitHub Actions runs the 14 tests, the demo and the firmware build (about
 lib/motor/    control: PI, ramp, current and speed loop, protections, parameters, board scaling
 sim/          DC motor model, closed-loop harness, demo
 tests/        unit and system tests
-firmware/     STM32F446 firmware: main.c, startup via CMSIS, linker script, Makefile
+firmware/     STM32F446 firmware: main.c, startup via CMSIS, linker script, Makefile,
+              pil_model.c (motor model for the emulator), sim/motor.robot (Renode test)
 tools/        plot.py
 docs/         requirements, demo plot
 ```
