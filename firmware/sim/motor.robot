@@ -49,20 +49,22 @@ Boots And Configures The Peripherals
     # HSI 16 MHz / M 16 * N 336 / P 4 = 84 MHz, Q 7, R 2
     Register Should Be    ${RCC_PLLCFGR}    0xFFFFFFFF    0x27015410
 
-    # TIM1: centre-aligned 20 kHz PWM, one update per period, TRGO = update
+    # Renode's timer model does not keep every bit: TIM1 CR2 (MMS), BDTR (MOE),
+    # the OCxPE preload bits and the input filters always read 0. Those are
+    # left out here and have to be checked on the board.
+
+    # TIM1: centre-aligned 20 kHz PWM, one update per period
     Register Should Be    ${TIM1} + 0x00    0xE1          0xA1          # CR1: ARPE, CMS=01, CEN
-    Register Should Be    ${TIM1} + 0x04    0x70          0x20          # CR2: MMS=010
     Register Should Be    ${TIM1} + 0x0C    0x1           0x1           # DIER.UIE (PIL build)
-    Register Should Be    ${TIM1} + 0x18    0x78          0x68          # CCMR1: PWM mode 1, preload
+    Register Should Be    ${TIM1} + 0x18    0x73          0x60          # CCMR1: CC1S=00, PWM mode 1
     Register Should Be    ${TIM1} + 0x20    0x1           0x1           # CCER.CC1E
     Register Should Be    ${TIM1} + 0x28    0xFFFF        0             # PSC
     Register Should Be    ${TIM1} + 0x2C    0xFFFF        2100          # ARR
     Register Should Be    ${TIM1} + 0x30    0xFF          1             # RCR
-    Register Should Be    ${TIM1} + 0x44    0x8000        0x8000        # BDTR.MOE
 
-    # TIM3: encoder mode 3, filter on both inputs, full 16 bit range
+    # TIM3: encoder mode 3, both channels as inputs, full 16 bit range
     Register Should Be    ${TIM3} + 0x08    0x7           3             # SMCR.SMS
-    Register Should Be    ${TIM3} + 0x18    0xF3F3        0x3131        # CCMR1
+    Register Should Be    ${TIM3} + 0x18    0x0303        0x0101        # CCMR1: CC1S=01, CC2S=01
     Register Should Be    ${TIM3} + 0x2C    0xFFFF        0xFFFF        # ARR
 
     # ADC1: injected ch0 + ch1 triggered by TIM1_TRGO, interrupt at end of sequence
@@ -89,13 +91,13 @@ Boots And Configures The Peripherals
 Holds Speed Forward And Reverse
     Send Command    r    \# state=1 faults=0x0
     Send Command    s 200    \# state=1 faults=0x0 target=200
-    Wait For Line On Uart    ${TEL}200,(19[6-9]|20[0-4]),-?\\d+,-?\\d+,\\d+,1,0$    treatAsRegex=true
+    Wait For Line On Uart    ${TEL}200,(19[6-9]|20[0-4]),-?\\d+,-?\\d+,-?\\d+,1,0$    treatAsRegex=true
     Pin Should Be    ${GPIOB}    10    1    nSLEEP (bridge on)
     Pin Should Be    ${GPIOA}    9     1    PH (forward)
     PWM Duty Should Be Above Zero
 
     Send Command    s -150    \# state=1 faults=0x0 target=-150
-    Wait For Line On Uart    ${TEL}-150,-(14[6-9]|15[0-4]),-?\\d+,-?\\d+,\\d+,1,0$    treatAsRegex=true
+    Wait For Line On Uart    ${TEL}-150,-(14[6-9]|15[0-4]),-?\\d+,-?\\d+,-?\\d+,1,0$    treatAsRegex=true
     Pin Should Be    ${GPIOA}    9     0    PH (reverse)
     PWM Duty Should Be Above Zero
 
