@@ -33,6 +33,9 @@ real motor, still to do.
 |---|---|---|---|
 | REQ-20 | The firmware builds for the NUCLEO-F446RE with the same control files as the tests. | CI `firmware` | pass in CI |
 | REQ-21 | The watchdog is only fed while the control interrupt is still running. | code review (`main.c`) | done |
+| REQ-22 | The firmware boots on the STM32F4, sets up clock, timers, ADC, GPIO, UART and NVIC as intended and answers the UART commands. | PIL-01 (Renode) | pass in CI |
+| REQ-23 | Running on the MCU, the firmware holds 200 rpm and −150 rpm within ±2 % and sets PH, nSLEEP and the PWM duty accordingly. | PIL-02 (Renode + motor model) | pass in CI |
+| REQ-24 | Running on the MCU, a locked rotor and an 8 V supply each switch the bridge off and stay latched until cleared. | PIL-03, PIL-04 (Renode + motor model) | pass in CI |
 | HW-01 | The current is sampled in the middle of the PWM on-pulse (TIM1 TRGO → ADC injected). | scope: PWM and ADC trigger pin | open |
 | HW-02 | The control interrupt takes well under 50 µs (it measures its own worst case with the DWT counter). | read `isr_max_cycles` in the debugger | open |
 | HW-03 | Step response and load step on the real motor are close to the simulation. | telemetry over UART, compare with `docs/demo.png` | open |
