@@ -17,8 +17,9 @@ circuit or a blocked rotor.
 **Status:** the control code is tested against the motor model (results
 below), the register-level firmware builds in CI, and the firmware itself
 runs in the Renode emulator against the motor model (see
-[Firmware in the emulator](#firmware-in-the-emulator-renode)). I have not run
-it on a real motor yet. The hardware tests I still want to do are in
+[Firmware in the emulator](#firmware-in-the-emulator-renode)). The motor
+driver board is designed in KiCad, DRC clean and ready to order (see
+[hardware/](hardware/README.md)). I have not run it on a real motor yet. The hardware tests I still want to do are in
 [docs/requirements.md](docs/requirements.md).
 
 ![Simulation](docs/demo.png)
@@ -97,13 +98,19 @@ not measured: R = 2.18 Ω (5.5 A stall at 12 V), ke = 0.011 V·s/rad (about
   oscillated at about 20 Hz between ±3 A. With the zero at 10 rad/s
   (ki = 0.6) it is stable, with 6.6 % overshoot.
 
-## Hardware (planned)
+## Hardware
 
-- NUCLEO-F446RE
-- DRV8874 H-bridge carrier (PH/EN mode; current limit and its own overcurrent protection on the chip)
+The power stage is my own 2-layer board, designed in KiCad with my own symbols and
+footprints: [hardware/](hardware/README.md) has the schematic, layout, BOM, design
+calculations and the DRC results.
+
+![Motor driver PCB](hardware/docs/pcb_top.png)
+
+- NUCLEO-F446RE, plugged into the board's 12-pin header
+- DRV8874 H-bridge (PH/EN mode), with a 4.5 A hardware current limit as backup for the firmware
 - INA240A1 current-sense amplifier with a 10 mΩ shunt in series with the motor (bidirectional, 0.2 V/A)
 - 12 V 30:1 gearmotor with a 64 CPR quadrature encoder
-- 47 k / 6.8 k divider for the supply voltage
+- 47 k / 6.8 k divider for the supply voltage, TVS diode on the supply
 
 | Signal | Pin |
 |---|---|
@@ -205,12 +212,13 @@ firmware/     STM32F446 firmware: main.c, startup via CMSIS, linker script, Make
               pil_model.c (motor model for the emulator), sim/motor.robot (Renode test)
 tools/        plot.py
 docs/         requirements, demo plot
+hardware/     motor driver PCB: KiCad schematic and board, own library, BOM, generator scripts
 ```
 
 ## Next
 
-- build it and do the HW tests: sample timing on the scope, ISR time, step
-  response compared with the model
+- order and assemble the board, then do the HW tests: sample timing on the scope,
+  ISR time, step response compared with the model
 - identify R, L, ke and J on the real motor and update the model
 - feed-forward of the back-EMF in the current loop
 - a brushless (BLDC) version with field-oriented control

@@ -78,3 +78,55 @@ jobs:
             robot_output.xml
             log.html
             report.html
+
+  hardware-generated-files:
+    # library and schematic are written by plain Python scripts: check they are up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: hardware
+        run: python3 tools/gen_lib.py && python3 tools/gen_sch.py
+      - run: git diff --exit-code -- hardware/lib hardware/motor-driver-pcb.kicad_sch
+
+  hardware-kicad:
+    # ERC, DRC with schematic parity, footprint checks and fabrication files in KiCad 8
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:8.0
+      options: --user root
+    env:
+      HOME: /tmp/home
+    defaults:
+      run:
+        working-directory: hardware
+    steps:
+      - uses: actions/checkout@v4
+      - name: ERC
+        run: |
+          mkdir -p reports
+          kicad-cli sch erc --severity-all -o reports/erc.rpt motor-driver-pcb.kicad_sch || true
+          cat reports/erc.rpt
+          kicad-cli sch erc --severity-error --exit-code-violations -o reports/erc-errors.rpt motor-driver-pcb.kicad_sch
+      - name: DRC, including schematic-to-PCB parity
+        run: |
+          kicad-cli pcb drc --schematic-parity --severity-all -o reports/drc.rpt motor-driver-pcb.kicad_pcb || true
+          cat reports/drc.rpt
+          kicad-cli pcb drc --schematic-parity --severity-error --exit-code-violations \
+            -o reports/drc-errors.rpt motor-driver-pcb.kicad_pcb
+      - name: Footprints against the datasheet land patterns
+        run: python3 tools/check_footprints.py | tee reports/footprints.txt
+      - name: Fabrication files
+        run: |
+          mkdir -p fab
+          kicad-cli pcb export gerbers -l F.Cu,B.Cu,F.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts -o fab/ motor-driver-pcb.kicad_pcb
+          kicad-cli pcb export drill --format excellon --excellon-separate-th -o fab/ motor-driver-pcb.kicad_pcb
+          kicad-cli pcb export pos --format csv --units mm --side front -o fab/motor-driver-pcb-pos.csv motor-driver-pcb.kicad_pcb
+          kicad-cli sch export pdf -o fab/schematic.pdf motor-driver-pcb.kicad_sch
+          cp bom.csv fab/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motor-driver-pcb
+          path: |
+            hardware/reports/
+            hardware/fab/
