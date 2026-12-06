@@ -12,3 +12,4 @@ hardware/*-backups/
 hardware/*.kicad_prl
 hardware/fp-info-cache
 __pycache__/
+!hardware/bom.csv
