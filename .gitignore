@@ -3,3 +3,12 @@ firmware/build/
 firmware/cmsis/
 *.csv
 __pycache__/
+
+# KiCad
+hardware/fab/
+hardware/reports/
+hardware/*.zip
+hardware/*-backups/
+hardware/*.kicad_prl
+hardware/fp-info-cache
+__pycache__/
