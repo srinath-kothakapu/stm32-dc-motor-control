@@ -140,7 +140,8 @@ def main():
         pin_lines = [f'    (pin "{n}" (uuid {uid("p", ref, n)}))' for n in pins]
         items.append("\n".join([
             f'  (symbol (lib_id "mdrv:{libname}") (at {f(x)} {f(y)} 0) (unit 1)',
-            f'    (in_bom {"no" if is_flag else "yes"}) (on_board {"no" if is_flag else "yes"}) (dnp no)',
+            f'    (in_bom {"no" if is_flag or libname == "MountingHole" else "yes"}) '
+            f'(on_board {"no" if is_flag else "yes"}) (dnp no)',
             f"    (uuid {uid('s', ref)})",
             *props,
             *pin_lines,
@@ -150,8 +151,7 @@ def main():
         for num, (px, py, rot) in pins.items():
             ax, ay = x + px, y - py  # symbol y is up, sheet y is down
             if num in map(str, no_connects):
-                items.append(f'  (no_connect (at {f(ax)} {f(ay)}) (uuid {uid("nc", ref, num)}))')
-                continue
+                continue  # the pin's type is "no connect" already; a flag on it only makes ERC warn
             net = pins_nets.get(int(num) if num.isdigit() else num)
             if net is None:
                 raise SystemExit(f"{ref} pin {num} has no net")
